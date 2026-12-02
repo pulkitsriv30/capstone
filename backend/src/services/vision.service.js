@@ -22,11 +22,24 @@ const { TimeoutError, ExternalServiceError, ValidationError } = require('../util
 // Model fallback chain — tries each model in order until one works
 // ─────────────────────────────────────────────────────────────────
 const MODELS_TO_TRY = [
-  'gemini-3.6-flash',
-  'gemini-3.5-flash',
   'gemini-3.5-flash-lite',
+  'gemini-3.5-flash',
+  'gemini-3.6-flash',
 ];
 
+// Per-request timeout handed to the Gemini SDK (aborts the HTTP call itself)
+const REQUEST_TIMEOUT = 25000;
+
+// HTTP status codes that justify falling through to the next model
+const RETRYABLE_STATUS_CODES = [
+  429,
+  500,
+  502,
+  503,
+  504,
+];
+
+// Hard upper bound enforced around every Gemini call
 const REQUEST_TIMEOUT_MS = 30000;
 
 // Promise timeout helper — prevents Gemini calls hanging indefinitely
@@ -130,8 +143,14 @@ const parseGeminiJSON = (rawText) => {
   }
 };
 
-// Determines if an error from Gemini is retryable with another model
+// Determines if an error from Gemini is retryable with another model:
+// first by HTTP status code, then by well-known transient error messages.
 const isRetryableError = (error) => {
+  const status = Number(error.status || error.statusCode);
+  if (RETRYABLE_STATUS_CODES.includes(status)) {
+    return true;
+  }
+
   const msg = (error.message || '').toLowerCase();
   return (
     msg.includes('503') ||
@@ -142,9 +161,22 @@ const isRetryableError = (error) => {
     msg.includes('quota') ||
     msg.includes('resource_exhausted') ||
     msg.includes('timeout') ||
+    msg.includes('timed out') ||
+    msg.includes('aborted') ||
+    msg.includes('network') ||
+    msg.includes('socket') ||
     msg.includes('econnreset') ||
+    msg.includes('econnrefused') ||
     msg.includes('fetch failed')
   );
+};
+
+// Rejects parsed results that carry no spoken description for the user
+const ensureDescription = (parsed) => {
+  if (!parsed || typeof parsed !== 'object' || typeof parsed.description !== 'string') {
+    throw new ExternalServiceError('Gemini', 'Gemini returned an incomplete vision response', 502);
+  }
+  return parsed;
 };
 
 // ─────────────────────────────────────────────────────────────────
@@ -158,20 +190,41 @@ class VisionService {
   // Internal: try each model in sequence until one succeeds
   async _tryModels(contentParts) {
     let lastError = null;
+
     for (const modelName of MODELS_TO_TRY) {
+      const startTime = Date.now();
+
       try {
         logger.info(`VisionService: trying model ${modelName}`);
-        const model = this.genAI.getGenerativeModel({ model: modelName });
+        const model = this.genAI.getGenerativeModel(
+          {
+            model: modelName,
+            generationConfig: {
+              temperature: 0.2,
+            },
+          },
+          {
+            timeout: REQUEST_TIMEOUT,
+          }
+        );
         const result = await withTimeout(
           model.generateContent(contentParts),
           REQUEST_TIMEOUT_MS,
           `Gemini (${modelName})`
         );
-        logger.info(`VisionService: success with model: ${modelName}`);
+        logger.info('VisionService: model succeeded', {
+          model: modelName,
+          durationMs: Date.now() - startTime,
+        });
         return result.response.text();
       } catch (error) {
-        logger.warn(`VisionService: ${modelName} failed — ${error.message}`);
         lastError = error;
+        logger.warn('VisionService: model failed', {
+          model: modelName,
+          durationMs: Date.now() - startTime,
+          status: error.status || null,
+          error: error.message,
+        });
 
         // If the error is retryable (rate limit, overload, timeout), try the next fallback model
         if (isRetryableError(error)) {
@@ -203,9 +256,11 @@ class VisionService {
       ? OBJECT_SEARCH_PROMPT_TEMPLATE.replace('{{TARGET_OBJECT}}', targetObject)
       : `You are an AI assistant for a visually impaired user.
 Analyze the image and answer the user's question or describe the scene.
-Respond ONLY with a JSON object in this exact format (do not include markdown blocks):
+
+Respond ONLY with a JSON object in this exact format:
+
 {
-  "found": true/false,
+  "found": true,
   "target": "object name (if searching)",
   "position": {
     "horizontal": "left/center/right",
@@ -217,13 +272,16 @@ Respond ONLY with a JSON object in this exact format (do not include markdown bl
   "description": "Short spoken description for the user."
 }
 
-If the user is asking about a specific object, determine if it is visible. If not, suggest a direction to turn in the "description" field.
+If the user is asking about a specific object, determine whether it is visible.
+If it is not visible, do not invent its location. Suggest a direction to turn in the "description" field.
+Do not claim exact distances from a single RGB image.
+
 User Question: ${targetObject}`;
 
     try {
       const imagePart = this._buildImagePart(imageFile);
       const rawText = await this._tryModels([prompt, imagePart]);
-      return parseGeminiJSON(rawText);
+      return ensureDescription(parseGeminiJSON(rawText));
     } catch (error) {
       logger.error('VisionService.analyzeImage error', { error: error.message });
       throw error;
@@ -248,7 +306,7 @@ User Question: ${targetObject}`;
     try {
       const imagePart = this._buildImagePart(imageFile);
       const rawText = await this._tryModels([prompt, imagePart]);
-      return parseGeminiJSON(rawText);
+      return ensureDescription(parseGeminiJSON(rawText));
     } catch (error) {
       logger.error('VisionService.describeEnvironment error', { error: error.message });
       throw error;

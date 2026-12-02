@@ -171,10 +171,12 @@ const isRetryableError = (error) => {
   );
 };
 
-// Rejects parsed results that carry no spoken description for the user
-const ensureDescription = (parsed) => {
-  if (!parsed || typeof parsed !== 'object' || typeof parsed.description !== 'string') {
-    throw new ExternalServiceError('Gemini', 'Gemini returned an incomplete vision response', 502);
+// Rejects parsed results that are not a JSON object at all (e.g. `null` or an array),
+// which navigation.service cannot read. Objects without a description are allowed through:
+// navigation.service already speaks a fallback sentence for them.
+const ensureVisionObject = (parsed) => {
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new ExternalServiceError('Gemini', 'Gemini returned an unusable vision response', 502);
   }
   return parsed;
 };
@@ -212,11 +214,13 @@ class VisionService {
           REQUEST_TIMEOUT_MS,
           `Gemini (${modelName})`
         );
+        // text() throws for blocked responses, so read it before logging success
+        const responseText = result.response.text();
         logger.info('VisionService: model succeeded', {
           model: modelName,
           durationMs: Date.now() - startTime,
         });
-        return result.response.text();
+        return responseText;
       } catch (error) {
         lastError = error;
         logger.warn('VisionService: model failed', {
@@ -281,7 +285,7 @@ User Question: ${targetObject}`;
     try {
       const imagePart = this._buildImagePart(imageFile);
       const rawText = await this._tryModels([prompt, imagePart]);
-      return ensureDescription(parseGeminiJSON(rawText));
+      return ensureVisionObject(parseGeminiJSON(rawText));
     } catch (error) {
       logger.error('VisionService.analyzeImage error', { error: error.message });
       throw error;
@@ -306,7 +310,7 @@ User Question: ${targetObject}`;
     try {
       const imagePart = this._buildImagePart(imageFile);
       const rawText = await this._tryModels([prompt, imagePart]);
-      return ensureDescription(parseGeminiJSON(rawText));
+      return ensureVisionObject(parseGeminiJSON(rawText));
     } catch (error) {
       logger.error('VisionService.describeEnvironment error', { error: error.message });
       throw error;

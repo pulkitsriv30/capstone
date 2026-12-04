@@ -1,5 +1,7 @@
+const fs = require('fs');
 const path = require('path');
 const { ValidationError } = require('../utils/errors');
+const logger = require('../utils/logger');
 
 let multer;
 try {
@@ -63,13 +65,85 @@ const fileFilter = (req, file, cb) => {
   cb(null, true);
 };
 
-const upload = multer({
+const multerUpload = multer({
   dest: uploadDir,
   limits: {
     fileSize: MAX_FILE_SIZE,
   },
   fileFilter,
 });
+
+const collectUploadedFiles = (req) => {
+  const files = [];
+  if (req.file) {
+    files.push(req.file);
+  }
+  if (Array.isArray(req.files)) {
+    files.push(...req.files);
+  } else if (req.files && typeof req.files === 'object') {
+    for (const list of Object.values(req.files)) {
+      files.push(...list);
+    }
+  }
+  return files;
+};
+
+const removeUploadedFiles = (req) => {
+  for (const file of collectUploadedFiles(req)) {
+    // The AI services delete files they processed; skip anything already gone
+    if (!file.path || !fs.existsSync(file.path)) {
+      continue;
+    }
+    try {
+      fs.unlinkSync(file.path);
+    } catch (err) {
+      // The response is already sent, so log instead of throwing
+      logger.warn('Failed to delete uploaded file', {
+        requestId: req.id,
+        path: file.path,
+        error: err.message,
+      });
+    }
+  }
+};
+
+// Deletes every file multer saved for this request once the response is done,
+// whichever path produced it (validation error, thrown error, or success).
+const registerUploadCleanup = (req, res) => {
+  let cleaned = false;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    removeUploadedFiles(req);
+  };
+
+  res.once('finish', cleanup);
+  res.once('close', () => {
+    if (res.writableEnded) {
+      return cleanup();
+    }
+    // Client disconnected while the handler is still running (e.g. an AI service
+    // is reading the upload). 'finish' will not fire now, so delete the files
+    // when the handler ends the response instead of pulling them out from under it.
+    const originalEnd = res.end;
+    res.end = function (...args) {
+      res.end = originalEnd;
+      const result = originalEnd.apply(this, args);
+      cleanup();
+      return result;
+    };
+  });
+};
+
+const withUploadCleanup = (multerMiddleware) => (req, res, next) => {
+  registerUploadCleanup(req, res);
+  multerMiddleware(req, res, next);
+};
+
+const upload = {
+  fields: (fields) => withUploadCleanup(multerUpload.fields(fields)),
+  single: (name) => withUploadCleanup(multerUpload.single(name)),
+};
 
 module.exports = {
   upload,

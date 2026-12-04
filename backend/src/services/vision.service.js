@@ -191,8 +191,6 @@ class VisionService {
 
   // Internal: try each model in sequence until one succeeds
   async _tryModels(contentParts) {
-    let lastError = null;
-
     for (const modelName of MODELS_TO_TRY) {
       const startTime = Date.now();
 
@@ -222,7 +220,6 @@ class VisionService {
         });
         return responseText;
       } catch (error) {
-        lastError = error;
         logger.warn('VisionService: model failed', {
           model: modelName,
           durationMs: Date.now() - startTime,
@@ -239,10 +236,8 @@ class VisionService {
         throw new ExternalServiceError('Gemini', error.message, 502);
       }
     }
-    throw (
-      lastError ||
-      new ExternalServiceError('Gemini', 'All Gemini fallback models exhausted', 503)
-    );
+    // Every model failed with a retryable error (each cause is logged above): report 503
+    throw new ExternalServiceError('Gemini', 'All Gemini fallback models exhausted', 503);
   }
 
   // ── Object Search ───────────────────────────────────────────────

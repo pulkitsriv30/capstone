@@ -1,4 +1,5 @@
 from pathlib import Path
+from urllib.parse import unquote
 import requests
 
 
@@ -32,7 +33,8 @@ class BackendClient:
         response.raise_for_status()
         content_type = response.headers.get("Content-Type", "")
         if "audio" in content_type:
-            return {"audio": response.content, "text": response.headers.get("X-Response-Text", "")}
+            # Backend encodes this header with encodeURIComponent; decode it (not unquote_plus: '+' arrives as %2B).
+            return {"audio": response.content, "text": unquote(response.headers.get("X-Response-Text", ""))}
         return response.json()
 
     def analyze_question(self, image_path: Path, question: str):

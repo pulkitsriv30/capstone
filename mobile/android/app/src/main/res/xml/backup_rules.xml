@@ -1,13 +1,15 @@
-<?xml version="1.0" encoding="utf-8"?><!--
-   Sample backup rules file; uncomment and customize as necessary.
-   See https://developer.android.com/guide/topics/data/autobackup
-   for details.
-   Note: This file is ignored for devices older than API 31
-   See https://developer.android.com/about/versions/12/backup-restore
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Auto-backup rules for Android 11 (API 30) and older; data_extraction_rules.xml covers
+    Android 12 and newer. Keep the two in sync.
+
+    History (people's spoken questions and answers) and settings (device id, active SOS alert id)
+    stay on this phone. history.json.new / .bak are AtomicFile's temporary copies during a save.
 -->
 <full-backup-content>
-    <!--
-   <include domain="sharedpref" path="."/>
-   <exclude domain="sharedpref" path="device.xml"/>
--->
+    <exclude domain="file" path="history.json" />
+    <exclude domain="file" path="history.json.new" />
+    <exclude domain="file" path="history.json.bak" />
+    <exclude domain="file" path="history.unreadable.json" />
+    <exclude domain="file" path="datastore" />
 </full-backup-content>

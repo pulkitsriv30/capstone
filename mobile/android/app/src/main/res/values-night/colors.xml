@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Matches AppColors.background in the dark theme, so a dark-mode launch does not flash the
+         light window background before the first Compose frame. -->
+    <color name="window_background">#FF0E1014</color>
+</resources>

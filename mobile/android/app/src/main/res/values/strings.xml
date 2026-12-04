@@ -1,3 +1,19 @@
 <resources>
-    <string name="app_name">AI_Assistive_Navigation_App</string>
+    <string name="app_name">Sightline</string>
+
+    <string name="nav_home">Home</string>
+    <string name="nav_assist">Assist</string>
+    <string name="nav_history">History</string>
+    <string name="nav_sos">SOS</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Android 17+ local network access, shown when the server address is on the local network.
+         Read aloud by TalkBack, so it names the next step instead of relying on layout. -->
+    <string name="local_network_title">Allow local network access</string>
+    <string name="local_network_message">Your Sightline server is on your local network, at %1$s. Next, Android asks whether Sightline may connect to devices on your local network. Choose Allow, or Sightline can\'t reach the server to answer questions or send an SOS.</string>
+    <string name="local_network_continue">Continue</string>
+    <string name="local_network_not_now">Not now</string>
+    <string name="local_network_denied_title">Local network access is off</string>
+    <string name="local_network_denied_message">Sightline can\'t reach your server at %1$s without local network access. To allow it, open your phone\'s Settings, then Apps, then Sightline, then Permissions.</string>
+    <string name="local_network_ok">OK</string>
 </resources>

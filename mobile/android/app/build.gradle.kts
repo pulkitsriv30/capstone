@@ -33,6 +33,14 @@ android {
     buildFeatures {
         compose = true
     }
+    testOptions {
+        // Robolectric screen renders (ScreenRenderTest) need the merged resources.
+        unitTests {
+            isIncludeAndroidResources = true
+            // Lets Roborazzi write images without its Gradle plugin.
+            all { it.systemProperty("roborazzi.test.record", "true") }
+        }
+    }
 }
 
 dependencies {
@@ -51,6 +59,10 @@ dependencies {
     implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.androidx.compose.ui.text.google.fonts)
     testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     androidTestImplementation(libs.androidx.espresso.core)
